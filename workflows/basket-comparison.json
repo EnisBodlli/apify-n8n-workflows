@@ -1,0 +1,315 @@
+{
+  "name": "Compare grocery baskets by postal code with Flipp and Google Sheets",
+  "nodes": [
+    {
+      "id": "ba9513ed-cedb-4519-8382-39769ae62a4a",
+      "name": "Test manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        80
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "4d980976-06b5-472e-a304-ff3a6fc54b66",
+      "name": "Check every 7 days",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 7,
+              "triggerAtHour": 8,
+              "triggerAtMinute": 15
+            }
+          ]
+        }
+      },
+      "disabled": true
+    },
+    {
+      "id": "47a01e07-0def-4aef-95a0-4911306ed5a9",
+      "name": "Set search inputs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        180
+      ],
+      "parameters": {
+        "jsCode": "return [{json:{request:{\n  \"postalCodes\": [\n    \"M5V2T6\",\n    \"10001\"\n  ],\n  \"basket\": [\n    \"milk\",\n    \"eggs\"\n  ],\n  \"locale\": \"auto\",\n  \"maxStores\": 20\n}}}];"
+      }
+    },
+    {
+      "id": "22b48a87-78d0-483e-9dca-f0a422ab0754",
+      "name": "Compare local flyers",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        760,
+        180
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/actors/enisbodlli~flipp-basket-monitor/run-sync-get-dataset-items?format=json&timeout=180&maxTotalChargeUsd=0.06",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request) }}",
+        "options": {
+          "timeout": 210000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "alwaysOutputData": false
+    },
+    {
+      "id": "c1fb4900-99b6-49e5-a8f8-08b0459f3ee0",
+      "name": "Label incomplete baskets",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1020,
+        180
+      ],
+      "parameters": {
+        "jsCode": "const data=$input.all().map(item=>item.json);\nconst clean=v=>typeof v===\"string\" && /^[\\s]*[=+@-]/.test(v)?\"\\x27\"+v:(v??\"\");\nconst rows=values=>values.map(fields=>({json:Object.fromEntries([\"snapshot\",\"postal_code\",\"currency\",\"items\",\"store\",\"total\",\"coverage\",\"complete_stores\"].map((key,i)=>[key,clean(fields[i])]))}));\nreturn rows(data.filter(r=>r.postalCode).map(r=>{const full=r.completeStores>0&&r.bestTotal!=null;return [[r.checkedAt.slice(0,10),r.postalCode,...r.basket].join('|'),String(r.postalCode),r.currency,r.basket.join(', '),full?r.bestStore:null,full?r.bestTotal:null,!full?'incomplete':r.truncated?'limited search':'complete',r.completeStores]}))"
+      }
+    },
+    {
+      "id": "b746f6d2-02b9-49be-9a37-22f46d7fb6b1",
+      "name": "Save to Baskets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.6,
+      "position": [
+        1270,
+        180
+      ],
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Baskets"
+        },
+        "options": {
+          "cellFormat": "RAW",
+          "handlingExtraData": "error"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "snapshot"
+          ],
+          "schema": [
+            {
+              "id": "snapshot",
+              "displayName": "snapshot",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "postal_code",
+              "displayName": "postal_code",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "currency",
+              "displayName": "currency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "items",
+              "displayName": "items",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "store",
+              "displayName": "store",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "total",
+              "displayName": "total",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "coverage",
+              "displayName": "coverage",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "complete_stores",
+              "displayName": "complete_stores",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      }
+    },
+    {
+      "id": "4ff7db8a-05ad-4f55-b256-bd6cf4d476a3",
+      "name": "Start here",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -90,
+        -360
+      ],
+      "parameters": {
+        "width": 700,
+        "height": 365,
+        "color": 5,
+        "content": "# Compare grocery baskets by postal code with Flipp and Google Sheets\n\nCheck the advertised price of a small basket in two locations each week. Missing items leave the total blank.\n\nCreate a private Baskets tab. Use the header below. Select your Google Sheets credential and document in each Sheets node. Keep the tab name or change it in every Sheets node.\n\n**Row 1**\n\nsnapshot,postal_code,currency,items,store,total,coverage,complete_stores"
+      }
+    },
+    {
+      "id": "c1541102-abd6-4a61-bc7d-69905fc2c160",
+      "name": "Connect Apify",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        645,
+        -360
+      ],
+      "parameters": {
+        "width": 475,
+        "height": 365,
+        "color": 4,
+        "content": "## Connect the Actor\n\nUse Header Auth in **Compare local flyers**. Select your own saved Apify Authorization credential with the Bearer scheme. Keep credentials out of node text.\n\n[Actor settings and prices](https://apify.com/enisbodlli/flipp-basket-monitor)\n\nOne request per nonempty batch. Apify event charge limit $0.06 per execution. A live run can consume credits. Check Apify before retrying a timeout."
+      }
+    },
+    {
+      "id": "92b01df9-5b91-4989-9895-d0875bc42c1c",
+      "name": "Check the output",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1150,
+        -360
+      ],
+      "parameters": {
+        "width": 530,
+        "height": 365,
+        "color": 6,
+        "content": "## Check before automating\n\nUse plain text for postal codes to keep leading zeroes. Compare within a currency and check sizes, store conditions and coverage. A partial basket is never counted as free.\n\nStart manually on a test copy. Scheduling is disabled. To automate, check the time zone, enable the schedule and publish. Keep executions from overlapping."
+      }
+    }
+  ],
+  "connections": {
+    "Test manually": {
+      "main": [
+        [
+          {
+            "node": "Set search inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check every 7 days": {
+      "main": [
+        [
+          {
+            "node": "Set search inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set search inputs": {
+      "main": [
+        [
+          {
+            "node": "Compare local flyers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compare local flyers": {
+      "main": [
+        [
+          {
+            "node": "Label incomplete baskets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Label incomplete baskets": {
+      "main": [
+        [
+          {
+            "node": "Save to Baskets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": []
+}

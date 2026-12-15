@@ -1,0 +1,324 @@
+{
+  "name": "Compare weekly Instagram brand growth with dated snapshots in Google Sheets",
+  "nodes": [
+    {
+      "id": "25397a66-92b0-4be5-8a14-7696b2cf33ba",
+      "name": "Test manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        80
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "9b0d786e-6ae2-4253-8eda-7bd82e3cd31f",
+      "name": "Check every 7 days",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 7,
+              "triggerAtHour": 8,
+              "triggerAtMinute": 15
+            }
+          ]
+        }
+      },
+      "disabled": true
+    },
+    {
+      "id": "b266f1b7-29a1-4d36-94fe-9526b4112241",
+      "name": "Set search inputs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        180
+      ],
+      "parameters": {
+        "jsCode": "return [{json:{request:{\n  \"startProfileUrls\": [\n    \"nike\",\n    \"adidas\"\n  ],\n  \"lookbackDays\": 7,\n  \"alertPercent\": 1,\n  \"maxProfiles\": 2\n}}}];"
+      }
+    },
+    {
+      "id": "3ec607f3-514e-4c0a-ab2a-8bf7dccd6917",
+      "name": "Read indexed brand snapshots",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        760,
+        180
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/actors/enisbodlli~instagram-follower-tracker/run-sync-get-dataset-items?format=json&timeout=180&maxTotalChargeUsd=0.01",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request) }}",
+        "options": {
+          "timeout": 210000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "alwaysOutputData": false
+    },
+    {
+      "id": "ae2efb8b-03d3-4f13-8f75-3a0d737d6c26",
+      "name": "Separate missing history from change",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1020,
+        180
+      ],
+      "parameters": {
+        "jsCode": "const data=$input.all().map(item=>item.json);\nconst clean=v=>typeof v===\"string\" && /^[\\s]*[=+@-]/.test(v)?\"\\x27\"+v:(v??\"\");\nconst rows=values=>values.map(fields=>({json:Object.fromEntries([\"snapshot\",\"brand\",\"as_of\",\"followers\",\"change\",\"days\",\"growth_pct\",\"signal\",\"profile\"].map((key,i)=>[key,clean(fields[i])]))}));\nreturn rows(data.filter(r=>r.username&&r.asOf).map(r=>[r.username+'|'+r.asOf,r.username,r.asOf,r.followers,r.followerChange,r.daysCompared,r.growthPct,r.growthPct==null?'no comparison':r.alert?(r.growthPct>0?'up':'down'):'within band',r.profileUrl]))"
+      }
+    },
+    {
+      "id": "f94b8cd1-be40-4805-93ea-41c248a1c4af",
+      "name": "Save to Brands",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.6,
+      "position": [
+        1270,
+        180
+      ],
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Brands"
+        },
+        "options": {
+          "cellFormat": "RAW",
+          "handlingExtraData": "error"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "snapshot"
+          ],
+          "schema": [
+            {
+              "id": "snapshot",
+              "displayName": "snapshot",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "brand",
+              "displayName": "brand",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "as_of",
+              "displayName": "as_of",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "followers",
+              "displayName": "followers",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "change",
+              "displayName": "change",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "days",
+              "displayName": "days",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "growth_pct",
+              "displayName": "growth_pct",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "signal",
+              "displayName": "signal",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "profile",
+              "displayName": "profile",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      }
+    },
+    {
+      "id": "7624f353-b7e5-48cc-8bcf-33f737cab6ce",
+      "name": "Start here",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -90,
+        -360
+      ],
+      "parameters": {
+        "width": 700,
+        "height": 365,
+        "color": 5,
+        "content": "# Compare weekly Instagram brand growth with dated snapshots in Google Sheets\n\nCompare two public organization accounts. Separate an unavailable baseline from measured growth or decline.\n\nCreate a private Brands tab. Use the header below. Select your Google Sheets credential and document in each Sheets node. Keep the tab name or change it in every Sheets node.\n\n**Row 1**\n\nsnapshot,brand,as_of,followers,change,days,growth_pct,signal,profile"
+      }
+    },
+    {
+      "id": "d13a7802-ba7a-447c-9bb3-0c3b47dd7ba0",
+      "name": "Connect Apify",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        645,
+        -360
+      ],
+      "parameters": {
+        "width": 475,
+        "height": 365,
+        "color": 4,
+        "content": "## Connect the Actor\n\nUse Header Auth in **Read indexed brand snapshots**. Select your own saved Apify Authorization credential with the Bearer scheme. Keep credentials out of node text.\n\n[Actor settings and prices](https://apify.com/enisbodlli/instagram-follower-tracker)\n\nOne request per nonempty batch. Apify event charge limit $0.01 per execution. A live run can consume credits. Check Apify before retrying a timeout."
+      }
+    },
+    {
+      "id": "1435fea1-c143-485f-86e9-4c9126e8e9ff",
+      "name": "Check the output",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1150,
+        -360
+      ],
+      "parameters": {
+        "width": 530,
+        "height": 365,
+        "color": 6,
+        "content": "## Check before automating\n\nUse only brands you are authorized to analyze. InstaMama coverage varies. Check as_of and days before comparing. Repeated snapshots update the same row.\n\nStart manually on a test copy. Scheduling is disabled. To automate, check the time zone, enable the schedule and publish. Keep executions from overlapping."
+      }
+    }
+  ],
+  "connections": {
+    "Test manually": {
+      "main": [
+        [
+          {
+            "node": "Set search inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check every 7 days": {
+      "main": [
+        [
+          {
+            "node": "Set search inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set search inputs": {
+      "main": [
+        [
+          {
+            "node": "Read indexed brand snapshots",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read indexed brand snapshots": {
+      "main": [
+        [
+          {
+            "node": "Separate missing history from change",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Separate missing history from change": {
+      "main": [
+        [
+          {
+            "node": "Save to Brands",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": []
+}

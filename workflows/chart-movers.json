@@ -1,0 +1,324 @@
+{
+  "name": "Track breakout songs and chart exits from Shazam in Google Sheets",
+  "nodes": [
+    {
+      "id": "6754ffd3-9b90-4ee4-8af2-69b92fa0488b",
+      "name": "Test manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        80
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "30e4bd72-f267-491b-8cd8-19e78f96cb36",
+      "name": "Check every morning",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 8,
+              "triggerAtMinute": 15
+            }
+          ]
+        }
+      },
+      "disabled": true
+    },
+    {
+      "id": "88f804b0-d4d4-4258-b3c4-76f0cfc0d427",
+      "name": "Set search inputs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        180
+      ],
+      "parameters": {
+        "jsCode": "return [{json:{request:{\n  \"charts\": [\n    \"top-200/united-states\"\n  ],\n  \"maxItemsPerChart\": 20,\n  \"trackChanges\": true,\n  \"includeDropOuts\": true,\n  \"historyStoreName\": \"us-top200-movers-weekly-review\"\n}}}];"
+      }
+    },
+    {
+      "id": "75e8ec7d-7a3a-43e0-bb4a-d95e1ace125e",
+      "name": "Compare Shazam snapshots",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        760,
+        180
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/actors/enisbodlli~shazam-chart-tracker/run-sync-get-dataset-items?format=json&timeout=180&maxTotalChargeUsd=0.03",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request) }}",
+        "options": {
+          "timeout": 210000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "alwaysOutputData": false
+    },
+    {
+      "id": "45cafeef-43f3-42e0-98ce-af6fe036fbdb",
+      "name": "Keep entries, exits and jumps",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1020,
+        180
+      ],
+      "parameters": {
+        "jsCode": "const data=$input.all().map(item=>item.json);\nconst clean=v=>typeof v===\"string\" && /^[\\s]*[=+@-]/.test(v)?\"\\x27\"+v:(v??\"\");\nconst rows=values=>values.map(fields=>({json:Object.fromEntries([\"movement\",\"period\",\"artist\",\"title\",\"rank\",\"previous\",\"gain\",\"signal\",\"chart\"].map((key,i)=>[key,clean(fields[i])]))}));\nreturn rows(data.filter(r=>r.isNewEntry||r.isDropOut||r.rankChange>=3).map(r=>{\nconst signal=r.isNewEntry?'entry':r.isDropOut?'exit':'jump';\nreturn [[r.chartPath,r.chartPeriod,r.artist,r.title,signal].join('|'),r.chartPeriod,r.artist,r.title,r.rank,r.previousRank,r.rankChange,signal,r.chartUrl]\n}))"
+      }
+    },
+    {
+      "id": "f72579c0-7637-474a-a680-0494184046fd",
+      "name": "Save to Movers",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.6,
+      "position": [
+        1270,
+        180
+      ],
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Movers"
+        },
+        "options": {
+          "cellFormat": "RAW",
+          "handlingExtraData": "error"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "movement"
+          ],
+          "schema": [
+            {
+              "id": "movement",
+              "displayName": "movement",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "period",
+              "displayName": "period",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "artist",
+              "displayName": "artist",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "title",
+              "displayName": "title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "rank",
+              "displayName": "rank",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "previous",
+              "displayName": "previous",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "gain",
+              "displayName": "gain",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "signal",
+              "displayName": "signal",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "chart",
+              "displayName": "chart",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      }
+    },
+    {
+      "id": "04ca9132-173c-4ad9-b50f-a6b23ad52b01",
+      "name": "Start here",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -90,
+        -360
+      ],
+      "parameters": {
+        "width": 700,
+        "height": 365,
+        "color": 5,
+        "content": "# Track breakout songs and chart exits from Shazam in Google Sheets\n\nWatch the first 20 US positions for new entries and gains of at least three ranks. Exits refer to the entire Top 200.\n\nCreate a private Movers tab. Use the header below. Select your Google Sheets credential and document in each Sheets node. Keep the tab name or change it in every Sheets node.\n\n**Row 1**\n\nmovement,period,artist,title,rank,previous,gain,signal,chart"
+      }
+    },
+    {
+      "id": "c740ac68-af05-4b99-b309-3b49c849eb24",
+      "name": "Connect Apify",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        645,
+        -360
+      ],
+      "parameters": {
+        "width": 475,
+        "height": 365,
+        "color": 4,
+        "content": "## Connect the Actor\n\nUse Header Auth in **Compare Shazam snapshots**. Select your own saved Apify Authorization credential with the Bearer scheme. Keep credentials out of node text.\n\n[Actor settings and prices](https://apify.com/enisbodlli/shazam-chart-tracker)\n\nOne request per nonempty batch. Apify event charge limit $0.03 per execution. A live run can consume credits. Check Apify before retrying a timeout."
+      }
+    },
+    {
+      "id": "e599d573-d70a-4ded-b65f-bad889792fcf",
+      "name": "Check the output",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1150,
+        -360
+      ],
+      "parameters": {
+        "width": 530,
+        "height": 365,
+        "color": 6,
+        "content": "## Check before automating\n\nGive each feed its own history store. First run establishes a baseline and normally writes nothing. A repeat of the same change updates its existing key.\n\nStart manually on a test copy. Scheduling is disabled. To automate, check the time zone, enable the schedule and publish. Keep executions from overlapping."
+      }
+    }
+  ],
+  "connections": {
+    "Test manually": {
+      "main": [
+        [
+          {
+            "node": "Set search inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check every morning": {
+      "main": [
+        [
+          {
+            "node": "Set search inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set search inputs": {
+      "main": [
+        [
+          {
+            "node": "Compare Shazam snapshots",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compare Shazam snapshots": {
+      "main": [
+        [
+          {
+            "node": "Keep entries, exits and jumps",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keep entries, exits and jumps": {
+      "main": [
+        [
+          {
+            "node": "Save to Movers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": []
+}

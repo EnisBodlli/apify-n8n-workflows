@@ -1,0 +1,333 @@
+{
+  "name": "Plan around overlapping economic releases in Google Sheets with Forex Factory",
+  "nodes": [
+    {
+      "id": "b71fe4de-ec33-4f71-936f-c755ea96674a",
+      "name": "Test manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        80
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "6dc53961-6407-4617-9b13-21f05bb6438e",
+      "name": "Check every morning",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 8,
+              "triggerAtMinute": 15
+            }
+          ]
+        }
+      },
+      "disabled": true
+    },
+    {
+      "id": "572d3198-9b9d-4a6c-a38c-1f25960f1159",
+      "name": "Set search inputs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        180
+      ],
+      "parameters": {
+        "jsCode": "return [{json:{request:{\n  \"currencies\": [\n    \"USD\",\n    \"EUR\"\n  ],\n  \"impacts\": [\n    \"High\"\n  ],\n  \"timezone\": \"Europe/Tirane\",\n  \"maxWindows\": 20,\n  \"minutesBefore\": 15,\n  \"minutesAfter\": 30\n}}}];"
+      }
+    },
+    {
+      "id": "bc5f3e26-332b-4758-8f6a-4721f414489c",
+      "name": "Read calendar windows",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        760,
+        180
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/actors/enisbodlli~forex-factory-calendar-api/run-sync-get-dataset-items?format=json&timeout=180&maxTotalChargeUsd=0.09",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request) }}",
+        "options": {
+          "timeout": 210000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "alwaysOutputData": false
+    },
+    {
+      "id": "737e9282-ddc2-445f-9942-0ca398599219",
+      "name": "Prioritize overlapping releases",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1020,
+        180
+      ],
+      "parameters": {
+        "jsCode": "const data=$input.all().map(item=>item.json);\nconst clean=v=>typeof v===\"string\" && /^[\\s]*[=+@-]/.test(v)?\"\\x27\"+v:(v??\"\");\nconst rows=values=>values.map(fields=>({json:Object.fromEntries([\"window_id\",\"local_start\",\"local_end\",\"timezone\",\"currencies\",\"events\",\"minutes\",\"overlap\",\"coverage\",\"checked_at\"].map((key,i)=>[key,clean(fields[i])]))}));\nreturn rows(data.filter(r=>r.startUtc).sort((a,b)=>b.overlapMinutes-a.overlapMinutes).map(r=>[r.key,r.startLocal,r.endLocal,r.timezone,r.currencies.join(', '),r.eventCount,r.durationMinutes,r.overlapMinutes,r.truncated?'limited':'within limit',r.checkedAt]))"
+      }
+    },
+    {
+      "id": "579b6581-4183-4f46-893c-277d3a94d130",
+      "name": "Save to Calendar",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.6,
+      "position": [
+        1270,
+        180
+      ],
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Calendar"
+        },
+        "options": {
+          "cellFormat": "RAW",
+          "handlingExtraData": "error"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "window_id"
+          ],
+          "schema": [
+            {
+              "id": "window_id",
+              "displayName": "window_id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "local_start",
+              "displayName": "local_start",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "local_end",
+              "displayName": "local_end",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "timezone",
+              "displayName": "timezone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "currencies",
+              "displayName": "currencies",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "events",
+              "displayName": "events",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "minutes",
+              "displayName": "minutes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "overlap",
+              "displayName": "overlap",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "coverage",
+              "displayName": "coverage",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "checked_at",
+              "displayName": "checked_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      }
+    },
+    {
+      "id": "11e3caae-d9f3-43f3-8837-7ebb537cfb73",
+      "name": "Start here",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -90,
+        -360
+      ],
+      "parameters": {
+        "width": 700,
+        "height": 365,
+        "color": 5,
+        "content": "# Plan around overlapping economic releases in Google Sheets with Forex Factory\n\nGroup nearby economic releases for calendar planning and display overlapping minutes in a chosen time zone.\n\nCreate a private Calendar tab. Use the header below. Select your Google Sheets credential and document in each Sheets node. Keep the tab name or change it in every Sheets node.\n\n**Row 1**\n\nwindow_id,local_start,local_end,timezone,currencies,events,minutes,overlap,coverage,checked_at"
+      }
+    },
+    {
+      "id": "ce56b612-2840-4e03-9807-a42aab4b55ad",
+      "name": "Connect Apify",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        645,
+        -360
+      ],
+      "parameters": {
+        "width": 475,
+        "height": 365,
+        "color": 4,
+        "content": "## Connect the Actor\n\nUse Header Auth in **Read calendar windows**. Select your own saved Apify Authorization credential with the Bearer scheme. Keep credentials out of node text.\n\n[Actor settings and prices](https://apify.com/enisbodlli/forex-factory-calendar-api)\n\nOne request per nonempty batch. Apify event charge limit $0.09 per execution. A live run can consume credits. Check Apify before retrying a timeout."
+      }
+    },
+    {
+      "id": "6cbd213b-eb77-4af8-9cbf-f34fe5bfb96d",
+      "name": "Check the output",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1150,
+        -360
+      ],
+      "parameters": {
+        "width": 530,
+        "height": 365,
+        "color": 6,
+        "content": "## Check before automating\n\nThis keeps historical windows, including revised times. Filter checked_at for the latest snapshot. The source covers the current week only and the output can be empty.\n\nStart manually on a test copy. Scheduling is disabled. To automate, check the time zone, enable the schedule and publish. Keep executions from overlapping."
+      }
+    }
+  ],
+  "connections": {
+    "Test manually": {
+      "main": [
+        [
+          {
+            "node": "Set search inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check every morning": {
+      "main": [
+        [
+          {
+            "node": "Set search inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set search inputs": {
+      "main": [
+        [
+          {
+            "node": "Read calendar windows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read calendar windows": {
+      "main": [
+        [
+          {
+            "node": "Prioritize overlapping releases",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prioritize overlapping releases": {
+      "main": [
+        [
+          {
+            "node": "Save to Calendar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": []
+}

@@ -1,0 +1,6 @@
+lead_id,email,verdict,reason,score,checked_at
+A1,example@apify.com,,,,
+B1,EXAMPLE@apify.com,,,,
+A2,demo@mailinator.com,,,,
+A3,not-an-email,,,,
+A4,hold@example.org,review,,,

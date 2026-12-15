@@ -1,0 +1,306 @@
+{
+  "name": "Keep a weekly Crossref reading list in Google Sheets without duplicate DOIs",
+  "nodes": [
+    {
+      "id": "9941aaa7-1366-4164-9c6e-f60af5d7245b",
+      "name": "Test manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        80
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "27506889-2195-4192-94fa-badeb500de03",
+      "name": "Check every 7 days",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 7,
+              "triggerAtHour": 8,
+              "triggerAtMinute": 15
+            }
+          ]
+        }
+      },
+      "disabled": true
+    },
+    {
+      "id": "ec6cd382-28d3-47c4-80d6-051955792909",
+      "name": "Set search inputs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        180
+      ],
+      "parameters": {
+        "jsCode": "return [{json:{request:{\n  \"topics\": [\n    \"renewable energy\",\n    \"supply chain resilience\"\n  ],\n  \"maxPapers\": 10\n}}}];"
+      }
+    },
+    {
+      "id": "deb8920c-bd3f-42e5-9b52-a16a27e15421",
+      "name": "Find papers on Crossref",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        760,
+        180
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/actors/enisbodlli~academic-paper-monitor/run-sync-get-dataset-items?format=json&timeout=180&maxTotalChargeUsd=0.07",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request) }}",
+        "options": {
+          "timeout": 210000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "alwaysOutputData": false
+    },
+    {
+      "id": "a04a1a55-21c7-434b-9587-a80f63068495",
+      "name": "Merge topics by DOI",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1020,
+        180
+      ],
+      "parameters": {
+        "jsCode": "const data=$input.all().map(item=>item.json);\nconst clean=v=>typeof v===\"string\" && /^[\\s]*[=+@-]/.test(v)?\"\\x27\"+v:(v??\"\");\nconst rows=values=>values.map(fields=>({json:Object.fromEntries([\"doi\",\"topic\",\"title\",\"journal\",\"published\",\"update_count\",\"link\"].map((key,i)=>[key,clean(fields[i])]))}));\nconst index=new Map()\nfor(const group of data)for(const p of group.papers||[]){\n const doi=String(p.doi||'').trim().toLowerCase()\n if(!doi.startsWith('10.')||index.has(doi))continue\n index.set(doi,[doi,group.topic,p.title,p.journal,p.published,p.updates?.length||0,'https://doi.org/'+doi])\n}\nreturn rows([...index.values()])"
+      }
+    },
+    {
+      "id": "3eef6ea6-e664-483d-bf0e-03fa3e9cf422",
+      "name": "Save to Papers",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.6,
+      "position": [
+        1270,
+        180
+      ],
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Papers"
+        },
+        "options": {
+          "cellFormat": "RAW",
+          "handlingExtraData": "error"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "doi"
+          ],
+          "schema": [
+            {
+              "id": "doi",
+              "displayName": "doi",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "topic",
+              "displayName": "topic",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "title",
+              "displayName": "title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "journal",
+              "displayName": "journal",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "published",
+              "displayName": "published",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "update_count",
+              "displayName": "update_count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "link",
+              "displayName": "link",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      }
+    },
+    {
+      "id": "f87900e5-1b91-4faf-b83e-9a93712bd2ab",
+      "name": "Start here",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -90,
+        -360
+      ],
+      "parameters": {
+        "width": 700,
+        "height": 365,
+        "color": 5,
+        "content": "# Keep a weekly Crossref reading list in Google Sheets without duplicate DOIs\n\nCollect papers from two research topics. A DOI keeps a stable row when citation metadata or update notices change.\n\nCreate a private Papers tab. Use the header below. Select your Google Sheets credential and document in each Sheets node. Keep the tab name or change it in every Sheets node.\n\n**Row 1**\n\ndoi,topic,title,journal,published,update_count,link"
+      }
+    },
+    {
+      "id": "401288b7-c51a-4e50-812d-5165fa07188c",
+      "name": "Connect Apify",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        645,
+        -360
+      ],
+      "parameters": {
+        "width": 475,
+        "height": 365,
+        "color": 4,
+        "content": "## Connect the Actor\n\nUse Header Auth in **Find papers on Crossref**. Select your own saved Apify Authorization credential with the Bearer scheme. Keep credentials out of node text.\n\n[Actor settings and prices](https://apify.com/enisbodlli/academic-paper-monitor)\n\nOne request per nonempty batch. Apify event charge limit $0.07 per execution. A live run can consume credits. Check Apify before retrying a timeout."
+      }
+    },
+    {
+      "id": "0d0a0c27-f4fd-4eef-a97b-b37304a5ea34",
+      "name": "Check the output",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1150,
+        -360
+      ],
+      "parameters": {
+        "width": 530,
+        "height": 365,
+        "color": 6,
+        "content": "## Check before automating\n\nUse the DOI column for matching. A newly discovered paper can be old. Read publication dates and check updates at the publisher before citing.\n\nStart manually on a test copy. Scheduling is disabled. To automate, check the time zone, enable the schedule and publish. Keep executions from overlapping."
+      }
+    }
+  ],
+  "connections": {
+    "Test manually": {
+      "main": [
+        [
+          {
+            "node": "Set search inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check every 7 days": {
+      "main": [
+        [
+          {
+            "node": "Set search inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set search inputs": {
+      "main": [
+        [
+          {
+            "node": "Find papers on Crossref",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find papers on Crossref": {
+      "main": [
+        [
+          {
+            "node": "Merge topics by DOI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge topics by DOI": {
+      "main": [
+        [
+          {
+            "node": "Save to Papers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": []
+}

@@ -1,0 +1,332 @@
+{
+  "name": "Check new Google Sheets emails with Apify and flag uncertain rows",
+  "nodes": [
+    {
+      "id": "4b98b580-1a4c-484a-b749-4e2cf7baf1e9",
+      "name": "Test manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        80
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "4225991a-f448-4ae1-aa76-55d3f6eca3d8",
+      "name": "Check every morning",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 8,
+              "triggerAtMinute": 15
+            }
+          ]
+        }
+      },
+      "disabled": true
+    },
+    {
+      "id": "3e81d4f0-d8dd-497f-80e7-79931b676f39",
+      "name": "Group unchecked addresses",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        180
+      ],
+      "parameters": {
+        "jsCode": "const seen=new Set(), rows=[], emails=new Map();\n for(const {json:r} of $input.all()){\n   const email=String(r.email??'').trim(), id=String(r.lead_id??'').trim();\n   if(!id&&!email)continue;\n   if(!/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/.test(id)||seen.has(id))throw Error('Use a unique text lead_id starting with a letter on every row.');\n   seen.add(id);\n   if(!email || String(r.verdict??'').trim())continue;\n   if(email.length>254 || /[\\r\\n]/.test(email))throw Error('Fix the email length or line break for '+id);\n   if(rows.length>=100)continue;\n   rows.push({id,key:email.toLowerCase()});\n   emails.set(email.toLowerCase(),email);\n }\n if(!rows.length)return [];\n return [{json:{rows,request:{emails:[...emails.values()]}}}];"
+      }
+    },
+    {
+      "id": "91447935-0740-4486-9a3c-7f891fbe7645",
+      "name": "Read Leads",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.6,
+      "position": [
+        240,
+        180
+      ],
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Leads"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "1638d912-f8df-4f03-a782-7b90c3576d15",
+      "name": "Check email domains",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        760,
+        180
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/actors/enisbodlli~email-validator/run-sync-get-dataset-items?format=json&timeout=180&maxTotalChargeUsd=0.06",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request) }}",
+        "options": {
+          "timeout": 210000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "a4047a75-c1b5-4554-8669-cea4228d045b",
+      "name": "Restore every lead ID",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1020,
+        180
+      ],
+      "parameters": {
+        "jsCode": "const {rows}=$('Group unchecked addresses').first().json;\n const answers=new Map();\n for(const {json:r} of $input.all()){\n   if(typeof r.email==='string')answers.set(r.email.trim().toLowerCase(),r);\n }\n return rows.map(({id,key})=>{\n   const r=answers.get(key);\n   const verdict=!r?'missing':r.status==='valid'&&r.safeToSend==='yes'&&!/^[=+@-]/.test(key)?'pass':r.status==='invalid'?'reject':'review';\n   return {json:{lead_id:id,verdict,reason:String(r?.reason||'no_result').replace(/[^a-zA-Z_0-9-]/g,'').slice(0,64),score:Number.isFinite(r?.score)?r.score:'',checked_at:new Date().toISOString()}};\n });"
+      }
+    },
+    {
+      "id": "951708a7-935b-4d15-a315-981ef84467fe",
+      "name": "Update by lead_id",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.6,
+      "position": [
+        1270,
+        180
+      ],
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Leads"
+        },
+        "options": {
+          "cellFormat": "RAW",
+          "handlingExtraData": "error"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "lead_id"
+          ],
+          "schema": [
+            {
+              "id": "lead_id",
+              "displayName": "lead_id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "verdict",
+              "displayName": "verdict",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "reason",
+              "displayName": "reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "score",
+              "displayName": "score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "checked_at",
+              "displayName": "checked_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      }
+    },
+    {
+      "id": "1644ee4a-2755-4713-9cd9-98f3205f1057",
+      "name": "Start here",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -90,
+        -360
+      ],
+      "parameters": {
+        "width": 700,
+        "height": 365,
+        "color": 5,
+        "content": "# Check new Google Sheets emails with Apify and flag uncertain rows\n\nReview up to 100 pending rows each morning. Duplicate addresses share one check and each lead keeps its own ID. Only the address list goes to Apify.\n\nCreate a private Leads tab. Use the header below. Select your Google Sheets credential and document in each Sheets node. Keep the tab name or change it in every Sheets node.\n\n**Row 1**\n\nlead_id,email,verdict,reason,score,checked_at"
+      }
+    },
+    {
+      "id": "9cf76dc7-5a71-4ca7-9b3a-fdb47b3a962b",
+      "name": "Connect Apify",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        645,
+        -360
+      ],
+      "parameters": {
+        "width": 475,
+        "height": 365,
+        "color": 4,
+        "content": "## Connect the Actor\n\nUse Header Auth in **Check email domains**. Select your own saved Apify Authorization credential with the Bearer scheme. Keep credentials out of node text.\n\n[Actor settings and prices](https://apify.com/enisbodlli/email-validator)\n\nOne request per nonempty batch. Apify event charge limit $0.06 per execution. A live run can consume credits. Check Apify before retrying a timeout."
+      }
+    },
+    {
+      "id": "459f109d-74dd-4335-bc50-3f315c053e72",
+      "name": "Check the output",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1150,
+        -360
+      ],
+      "parameters": {
+        "width": 530,
+        "height": 365,
+        "color": 6,
+        "content": "## Check before automating\n\nUse unique IDs like L001. Leave verdict blank to check a row. Existing verdicts are skipped. Clear a verdict after editing its address or to retry a missing result. Pass means the domain checks passed. It cannot establish mailbox ownership or permission to send.\n\nStart manually on a test copy. Scheduling is disabled. To automate, check the time zone, enable the schedule and publish. Keep executions from overlapping."
+      }
+    }
+  ],
+  "connections": {
+    "Test manually": {
+      "main": [
+        [
+          {
+            "node": "Read Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Leads": {
+      "main": [
+        [
+          {
+            "node": "Group unchecked addresses",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check every morning": {
+      "main": [
+        [
+          {
+            "node": "Read Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Group unchecked addresses": {
+      "main": [
+        [
+          {
+            "node": "Check email domains",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check email domains": {
+      "main": [
+        [
+          {
+            "node": "Restore every lead ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Restore every lead ID": {
+      "main": [
+        [
+          {
+            "node": "Update by lead_id",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": []
+}

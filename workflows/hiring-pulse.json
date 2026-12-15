@@ -1,0 +1,315 @@
+{
+  "name": "Compare weekly hiring signals by employer in Google Sheets",
+  "nodes": [
+    {
+      "id": "3b9666b6-3841-4a0b-af69-c56b578ed331",
+      "name": "Test manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        80
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "afd6d199-5c52-481f-a8d5-ec9eb2171f2f",
+      "name": "Check every 7 days",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 7,
+              "triggerAtHour": 8,
+              "triggerAtMinute": 15
+            }
+          ]
+        }
+      },
+      "disabled": true
+    },
+    {
+      "id": "17a2d027-ab6d-4ce5-b031-8b83df520557",
+      "name": "Set search inputs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        180
+      ],
+      "parameters": {
+        "jsCode": "return [{json:{request:{\n  \"companies\": [\n    \"https://boards.greenhouse.io/stripe\",\n    \"https://jobs.ashbyhq.com/openai\"\n  ],\n  \"outputMode\": \"companies\",\n  \"includeDescription\": false,\n  \"maxResults\": 5\n}}}];"
+      }
+    },
+    {
+      "id": "4918973d-c0ed-4643-9042-9d0d838a2d61",
+      "name": "Read company job boards",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        760,
+        180
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/actors/enisbodlli~ats-job-postings/run-sync-get-dataset-items?format=json&timeout=180&maxTotalChargeUsd=0.10",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request) }}",
+        "options": {
+          "timeout": 210000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "alwaysOutputData": false
+    },
+    {
+      "id": "17c35930-6a46-4ccf-951f-4069915da735",
+      "name": "Rank by recent postings",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1020,
+        180
+      ],
+      "parameters": {
+        "jsCode": "const data=$input.all().map(item=>item.json);\nconst clean=v=>typeof v===\"string\" && /^[\\s]*[=+@-]/.test(v)?\"\\x27\"+v:(v??\"\");\nconst rows=values=>values.map(fields=>({json:Object.fromEntries([\"snapshot\",\"company\",\"open_jobs\",\"posted_in_week\",\"share_pct\",\"remote\",\"status\",\"board\"].map((key,i)=>[key,clean(fields[i])]))}));\nreturn rows(data.filter(r=>r.recordType==='company').sort((a,b)=>(b.postedLast7Days??-1)-(a.postedLast7Days??-1)).map(r=>[r.checkedAt.slice(0,10)+'|'+(r.boardUrl||r.input),r.companyName||r.input,r.openJobs,r.postedLast7Days,r.openJobs&&r.postedLast7Days!=null?Math.round(1000*r.postedLast7Days/r.openJobs)/10:null,r.remoteJobs,r.status,r.boardUrl]))"
+      }
+    },
+    {
+      "id": "3bfd404d-47c4-450b-b7c8-5e55d37de349",
+      "name": "Save to Hiring",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.6,
+      "position": [
+        1270,
+        180
+      ],
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Hiring"
+        },
+        "options": {
+          "cellFormat": "RAW",
+          "handlingExtraData": "error"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "snapshot"
+          ],
+          "schema": [
+            {
+              "id": "snapshot",
+              "displayName": "snapshot",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "company",
+              "displayName": "company",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "open_jobs",
+              "displayName": "open_jobs",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "posted_in_week",
+              "displayName": "posted_in_week",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "share_pct",
+              "displayName": "share_pct",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "remote",
+              "displayName": "remote",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "board",
+              "displayName": "board",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      }
+    },
+    {
+      "id": "388afea6-a413-441e-adc8-6082736b44c6",
+      "name": "Start here",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -90,
+        -360
+      ],
+      "parameters": {
+        "width": 700,
+        "height": 365,
+        "color": 5,
+        "content": "# Compare weekly hiring signals by employer in Google Sheets\n\nCompare job-board activity across two employers. Save a dated row for each board with open jobs and the share posted in seven days.\n\nCreate a private Hiring tab. Use the header below. Select your Google Sheets credential and document in each Sheets node. Keep the tab name or change it in every Sheets node.\n\n**Row 1**\n\nsnapshot,company,open_jobs,posted_in_week,share_pct,remote,status,board"
+      }
+    },
+    {
+      "id": "18c317e8-45f5-484a-9ac5-d7f9f106f94b",
+      "name": "Connect Apify",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        645,
+        -360
+      ],
+      "parameters": {
+        "width": 475,
+        "height": 365,
+        "color": 4,
+        "content": "## Connect the Actor\n\nUse Header Auth in **Read company job boards**. Select your own saved Apify Authorization credential with the Bearer scheme. Keep credentials out of node text.\n\n[Actor settings and prices](https://apify.com/enisbodlli/ats-job-postings)\n\nOne request per nonempty batch. Apify event charge limit $0.10 per execution. A live run can consume credits. Check Apify before retrying a timeout."
+      }
+    },
+    {
+      "id": "60a1b0f8-7384-4ecb-9c2f-632821c65b0d",
+      "name": "Check the output",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1150,
+        -360
+      ],
+      "parameters": {
+        "width": 530,
+        "height": 365,
+        "color": 6,
+        "content": "## Check before automating\n\nCompare the same weekday each week. Missing publication dates limit this measure. A missing board is a coverage issue. Keep status visible. Raise the cap deliberately before adding employers.\n\nStart manually on a test copy. Scheduling is disabled. To automate, check the time zone, enable the schedule and publish. Keep executions from overlapping."
+      }
+    }
+  ],
+  "connections": {
+    "Test manually": {
+      "main": [
+        [
+          {
+            "node": "Set search inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check every 7 days": {
+      "main": [
+        [
+          {
+            "node": "Set search inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set search inputs": {
+      "main": [
+        [
+          {
+            "node": "Read company job boards",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read company job boards": {
+      "main": [
+        [
+          {
+            "node": "Rank by recent postings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rank by recent postings": {
+      "main": [
+        [
+          {
+            "node": "Save to Hiring",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": []
+}

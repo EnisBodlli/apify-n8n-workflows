@@ -1,0 +1,315 @@
+{
+  "name": "Track active software companies in Campinas by CNPJ with Google Sheets",
+  "nodes": [
+    {
+      "id": "78813067-829d-4f8d-9090-295e94c439de",
+      "name": "Test manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        80
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "277e8e16-1f9a-4a1a-ae7e-919b908a6b76",
+      "name": "Check every 28 days",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 28,
+              "triggerAtHour": 8,
+              "triggerAtMinute": 15
+            }
+          ]
+        }
+      },
+      "disabled": true
+    },
+    {
+      "id": "a0599ff9-e77f-45a0-b6ee-a86803018778",
+      "name": "Set search inputs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        180
+      ],
+      "parameters": {
+        "jsCode": "return [{json:{request:{\n  \"states\": [\n    \"SP\"\n  ],\n  \"city\": \"Campinas\",\n  \"cnaeCodes\": [\n    \"6201501\",\n    \"6202300\"\n  ],\n  \"activeOnly\": true,\n  \"maxResults\": 5\n}}}];"
+      }
+    },
+    {
+      "id": "4de13d36-1573-4817-955e-f4becd0563b5",
+      "name": "Find registered companies",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        760,
+        180
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/actors/enisbodlli~brazil-cnpj-company-search/run-sync-get-dataset-items?format=json&timeout=180&maxTotalChargeUsd=0.02",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request) }}",
+        "options": {
+          "timeout": 210000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "alwaysOutputData": false
+    },
+    {
+      "id": "4a38c614-310f-412e-b281-3e9d0d1dc4ac",
+      "name": "Map company fields to Portuguese",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1020,
+        180
+      ],
+      "parameters": {
+        "jsCode": "const data=$input.all().map(item=>item.json);\nconst clean=v=>typeof v===\"string\" && /^[\\s]*[=+@-]/.test(v)?\"\\x27\"+v:(v??\"\");\nconst rows=values=>values.map(fields=>({json:Object.fromEntries([\"cnpj_id\",\"razao_social\",\"abertura\",\"situacao\",\"cnae\",\"municipio\",\"uf\",\"referencia\"].map((key,i)=>[key,clean(fields[i])]))}));\nreturn rows(data.filter(r=>r.found&&r.cnpjDigits).map(r=>['BR-'+r.cnpjDigits,r.legalName,r.openedOn,r.statusRaw||r.status,r.mainActivity?.code,r.address?.city,r.address?.state,r.registryDataDate]))"
+      }
+    },
+    {
+      "id": "55dc9f45-1978-4c30-b7d8-15760dc0fcca",
+      "name": "Save to Empresas",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.6,
+      "position": [
+        1270,
+        180
+      ],
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Empresas"
+        },
+        "options": {
+          "cellFormat": "RAW",
+          "handlingExtraData": "error"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "cnpj_id"
+          ],
+          "schema": [
+            {
+              "id": "cnpj_id",
+              "displayName": "cnpj_id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "razao_social",
+              "displayName": "razao_social",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "abertura",
+              "displayName": "abertura",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "situacao",
+              "displayName": "situacao",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "cnae",
+              "displayName": "cnae",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "municipio",
+              "displayName": "municipio",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "uf",
+              "displayName": "uf",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "referencia",
+              "displayName": "referencia",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      }
+    },
+    {
+      "id": "5fac573a-7e61-4118-bfe2-b7fb382091de",
+      "name": "Start here",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -90,
+        -360
+      ],
+      "parameters": {
+        "width": 700,
+        "height": 365,
+        "color": 5,
+        "content": "# Track active software companies in Campinas by CNPJ with Google Sheets\n\nRefresh a small sample of active companies by city and economic activity. Keep one row per CNPJ and a separate registry reference month.\n\nCreate a private Empresas tab. Use the header below. Select your Google Sheets credential and document in each Sheets node. Keep the tab name or change it in every Sheets node.\n\n**Row 1**\n\ncnpj_id,razao_social,abertura,situacao,cnae,municipio,uf,referencia"
+      }
+    },
+    {
+      "id": "025b5b51-2c00-47b4-b1d8-b7d64910e812",
+      "name": "Connect Apify",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        645,
+        -360
+      ],
+      "parameters": {
+        "width": 475,
+        "height": 365,
+        "color": 4,
+        "content": "## Connect the Actor\n\nUse Header Auth in **Find registered companies**. Select your own saved Apify Authorization credential with the Bearer scheme. Keep credentials out of node text.\n\n[Actor settings and prices](https://apify.com/enisbodlli/brazil-cnpj-company-search)\n\nOne request per nonempty batch. Apify event charge limit $0.02 per execution. A live run can consume credits. Check Apify before retrying a timeout."
+      }
+    },
+    {
+      "id": "221ea7fb-e7e4-4745-93f1-4b78639e4ac9",
+      "name": "Check the output",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1150,
+        -360
+      ],
+      "parameters": {
+        "width": 530,
+        "height": 365,
+        "color": 6,
+        "content": "## Check before automating\n\nConfira referencia antes de usar a lista. A base é mensal. O exemplo traz até cinco empresas, sem ordenar por data de abertura. Nenhum contato pessoal é enviado à planilha.\n\nStart manually on a test copy. Scheduling is disabled. To automate, check the time zone, enable the schedule and publish. Keep executions from overlapping."
+      }
+    }
+  ],
+  "connections": {
+    "Test manually": {
+      "main": [
+        [
+          {
+            "node": "Set search inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check every 28 days": {
+      "main": [
+        [
+          {
+            "node": "Set search inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set search inputs": {
+      "main": [
+        [
+          {
+            "node": "Find registered companies",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find registered companies": {
+      "main": [
+        [
+          {
+            "node": "Map company fields to Portuguese",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Map company fields to Portuguese": {
+      "main": [
+        [
+          {
+            "node": "Save to Empresas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": []
+}

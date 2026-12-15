@@ -1,0 +1,354 @@
+{
+  "name": "Log new engineering jobs in Google Sheets with an optional Gmail digest",
+  "nodes": [
+    {
+      "id": "5c5dac41-72b1-4caf-a21a-8f1029fafa41",
+      "name": "Test manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        80
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "185fce84-fb31-43f0-b98d-a9b79abdad5b",
+      "name": "Check every morning",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 8,
+              "triggerAtMinute": 15
+            }
+          ]
+        }
+      },
+      "disabled": true
+    },
+    {
+      "id": "c4a9c36b-0a58-44bf-8daf-2a84eafeb355",
+      "name": "Set search inputs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        180
+      ],
+      "parameters": {
+        "jsCode": "return [{json:{request:{\n  \"companies\": [\n    \"https://boards.greenhouse.io/stripe\",\n    \"https://jobs.ashbyhq.com/openai\"\n  ],\n  \"titleKeywords\": [\n    \"engineer\"\n  ],\n  \"postedWithinDays\": 7,\n  \"onlyNewSinceLastRun\": true,\n  \"monitorName\": \"engineering-7days-unique-feed\",\n  \"includeDescription\": false,\n  \"outputMode\": \"jobs\",\n  \"maxJobsPerCompany\": 0,\n  \"maxResults\": 0\n}}}];"
+      }
+    },
+    {
+      "id": "e019f888-111f-4843-9606-fda62059ea51",
+      "name": "Find unseen jobs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        760,
+        180
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/actors/enisbodlli~ats-job-postings/run-sync-get-dataset-items?format=json&timeout=180&maxTotalChargeUsd=0.10",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request) }}",
+        "options": {
+          "timeout": 210000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "alwaysOutputData": false
+    },
+    {
+      "id": "4630e1f4-de8a-4d1a-87bf-047b9e404315",
+      "name": "Deduplicate job IDs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1020,
+        180
+      ],
+      "parameters": {
+        "jsCode": "const data=$input.all().map(item=>item.json);\nconst clean=v=>typeof v===\"string\" && /^[\\s]*[=+@-]/.test(v)?\"\\x27\"+v:(v??\"\");\nconst rows=values=>values.map(fields=>({json:Object.fromEntries([\"job_key\",\"company\",\"title\",\"location\",\"published\",\"apply\"].map((key,i)=>[key,clean(fields[i])]))}));\nconst seen=new Set();const results=[]\n for(const r of data){\n if(!r.jobUrl||r.jobId==null)continue\n const key=[r.ats,r.company,r.jobId].join('|')\n if(seen.has(key))continue\n seen.add(key);results.push([key,r.companyName||r.company,r.title,r.location,r.publishedAt,r.applyUrl||r.jobUrl])\n }\n return rows(results)"
+      }
+    },
+    {
+      "id": "8b9b086a-58ba-4d2f-8d93-19951120c47c",
+      "name": "Save to Jobs",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.6,
+      "position": [
+        1270,
+        180
+      ],
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Jobs"
+        },
+        "options": {
+          "cellFormat": "RAW",
+          "handlingExtraData": "error"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "job_key"
+          ],
+          "schema": [
+            {
+              "id": "job_key",
+              "displayName": "job_key",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "company",
+              "displayName": "company",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "title",
+              "displayName": "title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "location",
+              "displayName": "location",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "published",
+              "displayName": "published",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "apply",
+              "displayName": "apply",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      }
+    },
+    {
+      "id": "1652fa72-ac4c-48d0-bec1-76518d8c705f",
+      "name": "Compose a job digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1530,
+        180
+      ],
+      "parameters": {
+        "jsCode": "const jobs=$input.all().map(x=>x.json);return jobs.length?[{json:{subject:jobs.length+' engineering openings',text:jobs.slice(0,25).map(j=>j.company+' | '+j.title+'\\n'+j.apply).join('\\n\\n')+'\\n\\nShowing at most 25. See the Jobs tab for all results.'}}]:[]"
+      }
+    },
+    {
+      "id": "2099e613-d763-40a5-a6a0-a5baa228a225",
+      "name": "Optional private digest",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1780,
+        180
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "",
+        "subject": "={{ $json.subject }}",
+        "emailType": "text",
+        "message": "={{ $json.text }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "disabled": true
+    },
+    {
+      "id": "c2e7e0de-4102-465c-bc40-d8a7e6bb57a8",
+      "name": "Start here",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -90,
+        -360
+      ],
+      "parameters": {
+        "width": 700,
+        "height": 365,
+        "color": 5,
+        "content": "# Log new engineering jobs in Google Sheets with an optional Gmail digest\n\nSave unseen engineering openings from two career sites, with a private digest you can turn on after checking the first run.\n\nCreate a private Jobs tab. Use the header below. Select your Google Sheets credential and document in each Sheets node. Keep the tab name or change it in every Sheets node.\n\n**Row 1**\n\njob_key,company,title,location,published,apply"
+      }
+    },
+    {
+      "id": "e963cb18-500b-44cc-b23e-c6cef9b4377e",
+      "name": "Connect Apify",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        645,
+        -360
+      ],
+      "parameters": {
+        "width": 475,
+        "height": 365,
+        "color": 4,
+        "content": "## Connect the Actor\n\nUse Header Auth in **Find unseen jobs**. Select your own saved Apify Authorization credential with the Bearer scheme. Keep credentials out of node text.\n\n[Actor settings and prices](https://apify.com/enisbodlli/ats-job-postings)\n\nOne request per nonempty batch. Apify event charge limit $0.10 per execution. A live run can consume credits. Check Apify before retrying a timeout."
+      }
+    },
+    {
+      "id": "7155f90d-7aea-4b25-85a5-ec7ce4ce6f69",
+      "name": "Check the output",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1150,
+        -360
+      ],
+      "parameters": {
+        "width": 530,
+        "height": 365,
+        "color": 6,
+        "content": "## Check before automating\n\nChoose a unique monitorName. The first run includes existing matches from seven days. If Sheets fails, recover the dataset from Apify before rerunning. The optional Gmail node is disabled. Set your own recipient and Gmail credential before enabling.\n\nStart manually on a test copy. Scheduling is disabled. To automate, check the time zone, enable the schedule and publish. Keep executions from overlapping."
+      }
+    }
+  ],
+  "connections": {
+    "Test manually": {
+      "main": [
+        [
+          {
+            "node": "Set search inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check every morning": {
+      "main": [
+        [
+          {
+            "node": "Set search inputs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set search inputs": {
+      "main": [
+        [
+          {
+            "node": "Find unseen jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find unseen jobs": {
+      "main": [
+        [
+          {
+            "node": "Deduplicate job IDs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Deduplicate job IDs": {
+      "main": [
+        [
+          {
+            "node": "Save to Jobs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to Jobs": {
+      "main": [
+        [
+          {
+            "node": "Compose a job digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compose a job digest": {
+      "main": [
+        [
+          {
+            "node": "Optional private digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": []
+}
