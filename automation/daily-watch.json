@@ -1,0 +1,542 @@
+{
+  "name": "Track openings and removals across up to 100 company boards with Apify and Google Sheets",
+  "nodes": [
+    {
+      "name": "Test manually",
+      "id": "9e6c9d50-f384-4c2a-ae2c-1b2d729555e8",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        40
+      ],
+      "parameters": {}
+    },
+    {
+      "name": "Optional schedule",
+      "id": "b799bf36-07a2-4a68-a045-e9fb81f16f74",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        280
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 8,
+              "triggerAtMinute": 15
+            }
+          ]
+        }
+      },
+      "disabled": true
+    },
+    {
+      "name": "Start here",
+      "id": "4fafddf1-25a8-4e61-a1f3-f4a6fb2f63fd",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -360
+      ],
+      "parameters": {
+        "width": 650,
+        "height": 365,
+        "color": 5,
+        "content": "# What changed on the watchlist?\n\nCreate a private **Changes** sheet with this header. Select the spreadsheet and credential on every Sheets node.\n\nevent_id,checked_utc,company,board,state,open,new_postings,removed_postings,net,notes,run_id\n\nTest manually. Enable the schedule only after checking coverage, costs and time zone. Never overlap executions."
+      }
+    },
+    {
+      "name": "Configure watchlist",
+      "id": "a2958ca3-c623-45b1-a597-45186c1d1f70",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        160
+      ],
+      "parameters": {
+        "jsCode": "// Replace these two URLs with up to 100 company boards. Keep this name unique to the feed.\n    const companies = ['https://boards.greenhouse.io/stripe','https://jobs.ashbyhq.com/openai'];\n    const monitorName = 'daily-hiring-watch-v1';\n    const cap = 0.10; // Raise deliberately for more companies. Includes a small start allowance.\n    const recoveryRun = ''; // Set a successful Apify run ID here to replay without a new charge.\n    if (companies.length < 1 || companies.length > 100 ||\n        companies.some(s=>typeof s!=='string'||!/^https:\\/\\/[^\\s?#]+$/i.test(s)||s.includes('@')) ||\n        new Set(companies.map(s=>s.toLowerCase().replace(/\\/+$/,''))).size!==companies.length)\n        throw Error('Use 1 to 100 distinct HTTPS board URLs without query strings or credentials.');\n    if (recoveryRun && !/^[a-zA-Z0-9]{17}$/.test(recoveryRun)) throw Error('Invalid recovery run ID.');\n    if (!Number.isFinite(cap)||cap<0.01||cap>4.10||(!recoveryRun && cap*100 < companies.length*4+0.1))\n        throw Error('Allow up to $0.04 per first check plus a start fee or reduce the list. Maximum cap $4.10.');\n    return [{json:{cap,recoveryRun,request:{companies,outputMode:'companies',onlyNewSinceLastRun:true,\n        monitorName,maxJobsPerCompany:0,maxResults:0,includeDescription:false}}}];"
+      }
+    },
+    {
+      "name": "Recover a run?",
+      "id": "4cf367f5-150f-43ba-af6f-5edc3a974ef7",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        160
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "438d55b9-dbd3-44d8-a004-c625314e3a0c",
+              "leftValue": "={{ !!$json.recoveryRun }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "name": "Start one capped run",
+      "id": "6f6ba4e1-69c4-446d-aebf-71de6178e433",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        740,
+        300
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.apify.com/v2/actors/enisbodlli~ats-job-postings/runs?waitForFinish=60&timeout=1200&maxTotalChargeUsd={{ $json.cap }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request) }}",
+        "options": {
+          "timeout": 90000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "name": "Wait for this run",
+      "id": "5966d9c9-1ad1-4dcd-a5d3-934f0dde69be",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        740,
+        20
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.apify.com/v2/actor-runs/{{ $json.recoveryRun || $json.id }}?waitForFinish=60",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 90000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "name": "Check run",
+      "id": "7ac4d9d7-ba5c-4d4b-abd0-075dfb7e4518",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        160
+      ],
+      "parameters": {
+        "jsCode": "const run=$input.first().json.data;\n    if (!run || !/^[a-zA-Z0-9]{17}$/.test(run.id)||run.actId!=='KXoMAsA036nbwpE2l')\n        throw Error('Expected an ATS Jobs run. Check the saved credentials and run ID.');\n    if (run.status==='SUCCEEDED' && /^[a-zA-Z0-9]{17}$/.test(run.defaultDatasetId))\n        return [{json:{complete:true,id:run.id,dataset:run.defaultDatasetId}}];\n    if ($runIndex>=21 || !['READY','RUNNING'].includes(run.status))\n        throw Error('Inspect Apify run '+run.id+' ('+run.status+'). Recover its dataset before starting another run.');\n    return [{json:{complete:false,id:run.id}}];"
+      }
+    },
+    {
+      "name": "Ready?",
+      "id": "ba1a9ae7-617d-4900-a611-241022e80191",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1240,
+        160
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c75befc6-4765-413e-a62f-9db96a3bbe70",
+              "leftValue": "={{ $json.complete }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "name": "Read company summaries",
+      "id": "7265169c-f5fa-4424-a6b4-4d19fad97f9f",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1500,
+        160
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.apify.com/v2/datasets/{{ $json.dataset }}/items?format=json&limit=100",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 90000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "name": "Separate changes from gaps",
+      "id": "d3a8f615-3da6-4802-a67b-35d93109b47c",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1740,
+        160
+      ],
+      "parameters": {
+        "jsCode": "const {request}=$('Configure watchlist').first().json;\n    const {id}=$('Check run').last().json;\n    const arr=$input.all().map(i=>i.json).filter(r=>r.recordType==='company');\n    const byInput=new Map(arr.map(r=>[r.input,r]));\n    if(arr.length!==byInput.size || arr.some(r=>!request.companies.includes(r.input)))\n        throw Error('Unexpected company in dataset. Use the original list for recovery.');\n    const safe=s=>String(s??'').replace(/^(\\s*[=+\\-@])/,\"'$1\");\n    const count=n=>Number.isSafeInteger(n)&&n>=0;\n    return request.companies.map(input=>{\n        const r=byInput.get(input);\n        const ok=r?.status==='ok' && count(r.openJobs) && !r.notes?.length &&\n            (r.checkType==='first'||(r.checkType==='repeat'&&count(r.closedJobs)&&count(r.matchingJobs)));\n        const repeat=ok&&r.checkType==='repeat';\n        return {json:{event_id:id+'|'+input,checked_utc:r?.checkedAt||'',company:safe(r?.companyName||r?.company||input),\n          board:input,state:!r?'missing':!ok?'review':repeat?'change':'baseline',\n          open:ok?r.openJobs:'',new_postings:repeat?r.matchingJobs:'',removed_postings:repeat?r.closedJobs:'',\n          net:repeat?r.matchingJobs-r.closedJobs:'',notes:safe(r?.notes?.join(' ')||r?.message||(!ok?r?.status||'Check run coverage':'')),\n          run_id:id}};\n    });"
+      }
+    },
+    {
+      "name": "Connect Apify",
+      "id": "29bab561-b71f-4507-a880-3387a45cdf43",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        610,
+        -360
+      ],
+      "parameters": {
+        "width": 620,
+        "height": 365,
+        "color": 4,
+        "content": "## Set your list and spending limit\n\nChoose the same Apify Header Auth credential in all three HTTP nodes. Edit Configure watchlist. Start with two URLs and a $0.10 cap. A first check costs up to $0.04 per board plus a start. For 100, review the $4.10 cap first.\n\nKeep monitorName unique and stable. Each later successful repeat check costs up to $0.002 per board plus the run start."
+      }
+    },
+    {
+      "name": "Recover safely",
+      "id": "72b8222e-ad41-4951-ace8-7a5cbde72bac",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1260,
+        -360
+      ],
+      "parameters": {
+        "width": 790,
+        "height": 365,
+        "color": 6,
+        "content": "## Read the Changes sheet\n\nFirst observations establish a baseline. Later rows count new and removed listings. Review gaps before reporting. Removed means no longer listed, not necessarily filled.\n\nIf writing fails, put the successful run ID in recoveryRun and run manually with the same list. This reuses the dataset and row keys. Clear the ID before scheduling. Check Apify after any timeout."
+      }
+    },
+    {
+      "name": "Save Changes",
+      "id": "0b8fc921-c91e-477c-a428-8a583c4d7251",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.6,
+      "position": [
+        1990,
+        160
+      ],
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Changes"
+        },
+        "options": {
+          "cellFormat": "RAW",
+          "handlingExtraData": "error"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "event_id"
+          ],
+          "schema": [
+            {
+              "id": "event_id",
+              "displayName": "event_id",
+              "defaultMatch": true,
+              "required": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "checked_utc",
+              "displayName": "checked_utc",
+              "defaultMatch": false,
+              "required": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "company",
+              "displayName": "company",
+              "defaultMatch": false,
+              "required": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "board",
+              "displayName": "board",
+              "defaultMatch": false,
+              "required": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "state",
+              "displayName": "state",
+              "defaultMatch": false,
+              "required": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "open",
+              "displayName": "open",
+              "defaultMatch": false,
+              "required": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "new_postings",
+              "displayName": "new_postings",
+              "defaultMatch": false,
+              "required": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "removed_postings",
+              "displayName": "removed_postings",
+              "defaultMatch": false,
+              "required": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "net",
+              "displayName": "net",
+              "defaultMatch": false,
+              "required": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "notes",
+              "displayName": "notes",
+              "defaultMatch": false,
+              "required": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "run_id",
+              "displayName": "run_id",
+              "defaultMatch": false,
+              "required": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Test manually": {
+      "main": [
+        [
+          {
+            "node": "Configure watchlist",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Optional schedule": {
+      "main": [
+        [
+          {
+            "node": "Configure watchlist",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configure watchlist": {
+      "main": [
+        [
+          {
+            "node": "Recover a run?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recover a run?": {
+      "main": [
+        [
+          {
+            "node": "Wait for this run",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Start one capped run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start one capped run": {
+      "main": [
+        [
+          {
+            "node": "Check run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for this run": {
+      "main": [
+        [
+          {
+            "node": "Check run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check run": {
+      "main": [
+        [
+          {
+            "node": "Ready?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ready?": {
+      "main": [
+        [
+          {
+            "node": "Read company summaries",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Wait for this run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read company summaries": {
+      "main": [
+        [
+          {
+            "node": "Separate changes from gaps",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Separate changes from gaps": {
+      "main": [
+        [
+          {
+            "node": "Save Changes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": []
+}

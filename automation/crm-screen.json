@@ -1,0 +1,208 @@
+{
+  "name": "Screen opt-in CRM signups with Apify and keep uncertain email domains for review",
+  "nodes": [
+    {
+      "id": "45f464f8-81d4-4311-a137-cbf0a1f25ed5",
+      "name": "Test manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        80
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "78b86fc5-e9af-45af-a10d-b43ecf1962b0",
+      "name": "Receive a CRM batch",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "b2efe899-e849-4ad1-a9ee-234138e0b8aa",
+      "name": "Group unchecked addresses",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        180
+      ],
+      "parameters": {
+        "jsCode": "if (!$input.all().length) return [];\nif ($input.all().some(({json:r})=>!String(r.email??'').trim()||String(r.verdict??'').trim())) throw Error('Pass pending records with an address. Exclude reviewed rows.');\nif ($input.all().length>100) throw Error(\"Split CRM batches into at most 100 items.\");\nconst seen=new Set(), rows=[], emails=new Map();\n for(const {json:r} of $input.all()){\n   const email=String(r.email??'').trim(), id=String(r.lead_id??'').trim();\n   if(!id&&!email)continue;\n   if(!/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/.test(id)||seen.has(id))throw Error('Use a unique text lead_id starting with a letter on every row.');\n   seen.add(id);\n   if(!email || String(r.verdict??'').trim())continue;\n   if(email.length>254 || /[\\r\\n]/.test(email))throw Error('Fix the email length or line break for '+id);\n   if(rows.length>=100)continue;\n   rows.push({id,key:email.toLowerCase()});\n   emails.set(email.toLowerCase(),email);\n }\n if(!rows.length)return [];\n return [{json:{rows,request:{emails:[...emails.values()]}}}];"
+      }
+    },
+    {
+      "id": "5f7dbddc-bf6b-437b-a881-e9b4397a8da1",
+      "name": "Example signups",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        80
+      ],
+      "parameters": {
+        "jsCode": "return [\n  {\n    \"json\": {\n      \"lead_id\": \"A1\",\n      \"email\": \"example@apify.com\"\n    }\n  },\n  {\n    \"json\": {\n      \"lead_id\": \"B1\",\n      \"email\": \"EXAMPLE@apify.com\"\n    }\n  },\n  {\n    \"json\": {\n      \"lead_id\": \"A2\",\n      \"email\": \"demo@mailinator.com\"\n    }\n  },\n  {\n    \"json\": {\n      \"lead_id\": \"A3\",\n      \"email\": \"not-an-email\"\n    }\n  }\n];"
+      }
+    },
+    {
+      "id": "e563a7bc-2bb1-4ee9-ab96-3075602ff784",
+      "name": "Screen signup domains",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        760,
+        180
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/actors/enisbodlli~email-validator/run-sync-get-dataset-items?format=json&timeout=180&maxTotalChargeUsd=0.06",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request) }}",
+        "options": {
+          "timeout": 210000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "1b5c4572-a3aa-4854-ac35-76ae301e255c",
+      "name": "Return routing decisions",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1020,
+        180
+      ],
+      "parameters": {
+        "jsCode": "const original=$('Group unchecked addresses').first().json.rows;\n        const answers=new Map();\n        for(const {json:r} of $input.all()){\n            if(typeof r.email!=='string') continue;\n            const key=r.email.trim().toLowerCase();\n            answers.set(key,answers.has(key)?null:r);\n        }\n        return original.map(({id,key})=>{\n            const r=answers.get(key);\n            const hold=r?.status==='invalid'||r?.isDisposable===true;\n            const accept=r?.status==='valid'&&r.safeToSend==='yes'&&r.isRoleAddress===false&&\n                r.isDisposable===false&&!r.didYouMean&&!/^[=+\\-@]/.test(key);\n            return {json:{lead_id:id,action:hold?'hold':accept?'accept':'review',reason:r?.reason||'missing_or_ambiguous',\n              score:r?.score??null,suggestion:r?.didYouMean??null}};\n        });"
+      }
+    },
+    {
+      "id": "0f39966f-d429-4075-a01d-9b136d25fb5c",
+      "name": "Start here",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -90,
+        -360
+      ],
+      "parameters": {
+        "width": 700,
+        "height": 365,
+        "color": 5,
+        "content": "# Route CRM signups to accept, review or hold with Apify\n\nCheck up to 100 pending IDs before a CRM import. Keep role accounts and uncertain results separate from disposable or malformed submissions.\n\nTest with the example signups. Call from a parent workflow using one batch of items with lead_id and email.\n\nOnly supply addresses you are authorized to process."
+      }
+    },
+    {
+      "id": "556d4385-876c-404c-acfb-891c4e9e9872",
+      "name": "Connect Apify",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        645,
+        -360
+      ],
+      "parameters": {
+        "width": 475,
+        "height": 365,
+        "color": 4,
+        "content": "## Connect the Actor\n\nUse Header Auth in **Screen signup domains**. Select your own saved Apify Authorization credential with the Bearer scheme. Keep credentials out of node text.\n\n[Actor settings and prices](https://apify.com/enisbodlli/email-validator)\n\nOne request per nonempty batch. Apify event charge limit $0.06 per execution. A live run can consume credits. Check Apify before retrying a timeout."
+      }
+    },
+    {
+      "id": "f100b2b3-2fd0-460e-a08b-a84c16d12c09",
+      "name": "Check the output",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1150,
+        -360
+      ],
+      "parameters": {
+        "width": 530,
+        "height": 365,
+        "color": 6,
+        "content": "## Route in your parent workflow\n\nSend 1–100 pending items with a unique lead_id and email. Use the returned lead_id to join the original record. Only accept moves to your import step. Review missing results and role accounts. Hold malformed and disposable addresses. No messages or CRM writes here. Domain checks cannot prove delivery or consent."
+      }
+    }
+  ],
+  "connections": {
+    "Test manually": {
+      "main": [
+        [
+          {
+            "node": "Example signups",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Example signups": {
+      "main": [
+        [
+          {
+            "node": "Group unchecked addresses",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Receive a CRM batch": {
+      "main": [
+        [
+          {
+            "node": "Group unchecked addresses",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Group unchecked addresses": {
+      "main": [
+        [
+          {
+            "node": "Screen signup domains",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Screen signup domains": {
+      "main": [
+        [
+          {
+            "node": "Return routing decisions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": []
+}

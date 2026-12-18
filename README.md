@@ -1,6 +1,10 @@
 # n8n workflows for Google Sheets and Apify
 
-Check new leads, spot hiring changes or turn a script queue into voiceovers. These 11 templates use built-in n8n nodes. Each starts inactive. Downloading the workflows is free. Running them uses your own service accounts and can consume paid credits.
+**Which employers added jobs this week?** [Start with two boards](automation/README.md). Keep a daily history of openings and removals, or rank employers by the change in open roles over seven days. A missing board gets a warning instead of a zero.
+
+[Daily watch](automation/daily-watch.json) · [Weekly report](automation/weekly-report.json) · [CRM screening](automation/crm-screen.json) · [Novos CNPJs](automation/cnpj-recent.json) · [MP3 and captions](automation/script-captions.json)
+
+The [five new workflows and setup guide](automation/README.md) and 11 original templates below use built-in n8n nodes. Each starts inactive. Downloading the workflows is free. Running them uses your own service accounts and can consume paid credits.
 
 ## Start with five sample leads
 

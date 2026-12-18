@@ -1,0 +1,341 @@
+{
+  "name": "Queue English scripts in Google Sheets and create MP3, SRT and VTT with Kokoro",
+  "nodes": [
+    {
+      "id": "c9dbcde2-1cc8-413f-ace3-8ff6c3d4ff84",
+      "name": "Test manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        80
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "314d52d0-7687-4a25-a950-51499d72f029",
+      "name": "Check every morning",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 8,
+              "triggerAtMinute": 15
+            }
+          ]
+        }
+      },
+      "disabled": true
+    },
+    {
+      "id": "5a0dffdf-bf80-4b4b-ab14-761449ce0d6a",
+      "name": "Choose one pending clip",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        180
+      ],
+      "parameters": {
+        "jsCode": "const list=$input.all().map(i=>i.json).filter(x=>x.clip_id||x.script)\nif(new Set(list.map(r=>r.clip_id)).size!==list.length||list.some(x=>!/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/.test(x.clip_id||'')))throw Error('Choose a unique clip_id starting with a letter.')\nconst clip=list.find(r=>!r.status&&String(r.script||'').trim())\nif(!clip)return []\nconst text=String(clip.script).trim();if(text.length>1000)throw Error('Split this script into clips of at most 1,000 characters.')\nreturn [{json:{id:clip.clip_id,request:{text,voice:'af_heart',audioFormat:'mp3',subtitles:true,speed:1}}}]"
+      }
+    },
+    {
+      "id": "9083bdfa-332a-4e40-ab2e-f806ac325965",
+      "name": "Read Scripts",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.6,
+      "position": [
+        240,
+        180
+      ],
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Scripts"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b07c4ae5-337d-4d23-af18-851ed7d40dff",
+      "name": "Synthesize narration and captions",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        760,
+        180
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/actors/enisbodlli~kokoro-tts/run-sync-get-dataset-items?format=json&timeout=180&maxTotalChargeUsd=0.08",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request) }}",
+        "options": {
+          "timeout": 210000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "8575d436-9b5f-4791-af53-b2de2c25b4d4",
+      "name": "Collect private media links",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1020,
+        180
+      ],
+      "parameters": {
+        "jsCode": "const rows=$input.all(), r=rows[0]?.json??{};\n        const link=v=>typeof v==='string'&&/^https:\\/\\/api\\.apify\\.com\\/v2\\/key-value-stores\\/[a-zA-Z0-9_-]+\\/records\\/[a-zA-Z0-9_.-]+$/.test(v)?v:'';\n        const mp3=link(r.audioUrl),srt=link(r.srtUrl),vtt=link(r.vttUrl);\n        const ok=rows.length===1&&r.status==='synthesized'&&mp3&&srt&&vtt;\n        return [{json:{clip_id:$('Choose one pending clip').first().json.id,status:ok?'ready':'review',\n          seconds:r.durationSeconds??'',mp3,srt,vtt}}];"
+      }
+    },
+    {
+      "id": "be58f2d2-8d81-4f03-ad73-7a55ab109c7d",
+      "name": "Update by clip_id",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.6,
+      "position": [
+        1270,
+        180
+      ],
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": ""
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Scripts"
+        },
+        "options": {
+          "cellFormat": "RAW",
+          "handlingExtraData": "error"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "clip_id"
+          ],
+          "schema": [
+            {
+              "id": "clip_id",
+              "displayName": "clip_id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "script",
+              "displayName": "script",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "seconds",
+              "displayName": "seconds",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "mp3",
+              "displayName": "mp3",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "srt",
+              "displayName": "srt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "vtt",
+              "displayName": "vtt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      }
+    },
+    {
+      "id": "53272109-4f60-468d-a496-2c7520242609",
+      "name": "Start here",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -90,
+        -360
+      ],
+      "parameters": {
+        "width": 700,
+        "height": 365,
+        "color": 5,
+        "content": "# Turn queued YouTube scripts into MP3 voiceovers and captions with Kokoro\n\nTake the first pending English script, synthesize a voiceover and record the three file locations against its original clip ID.\n\nCreate a private Scripts tab. Use the header below. Select your Google Sheets credential and document in each Sheets node. Keep the tab name or change it in every Sheets node.\n\n**Row 1**\n\nclip_id,script,status,seconds,mp3,srt,vtt"
+      }
+    },
+    {
+      "id": "784f5318-04c1-42a8-a208-07a31d695213",
+      "name": "Connect Apify",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        645,
+        -360
+      ],
+      "parameters": {
+        "width": 475,
+        "height": 365,
+        "color": 4,
+        "content": "## Connect the Actor\n\nUse Header Auth in **Synthesize narration and captions**. Select your own saved Apify Authorization credential with the Bearer scheme. Keep credentials out of node text.\n\n[Actor settings and prices](https://apify.com/enisbodlli/kokoro-tts)\n\nOne request per nonempty batch. Apify event charge limit $0.08 per execution. A live run can consume credits. Check Apify before retrying a timeout."
+      }
+    },
+    {
+      "id": "5680d52e-be76-4de5-a88b-7edae8d10c25",
+      "name": "Check the output",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1150,
+        -360
+      ],
+      "parameters": {
+        "width": 530,
+        "height": 365,
+        "color": 6,
+        "content": "## Review one clip at a time\n\nUse unique clip IDs. A ready row contains three file links. Download from the run before storage expires. Restricted files require Apify access. A missing output goes to review. Clear the status only for a deliberate rerender.\n\nScheduling starts disabled. Keep the sheet private and do not overlap executions."
+      }
+    }
+  ],
+  "connections": {
+    "Test manually": {
+      "main": [
+        [
+          {
+            "node": "Read Scripts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Scripts": {
+      "main": [
+        [
+          {
+            "node": "Choose one pending clip",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check every morning": {
+      "main": [
+        [
+          {
+            "node": "Read Scripts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Choose one pending clip": {
+      "main": [
+        [
+          {
+            "node": "Synthesize narration and captions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Synthesize narration and captions": {
+      "main": [
+        [
+          {
+            "node": "Collect private media links",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect private media links": {
+      "main": [
+        [
+          {
+            "node": "Update by clip_id",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": []
+}
